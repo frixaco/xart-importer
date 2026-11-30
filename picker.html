@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>refs</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0b0c; --card: #161618; --line: #2a2a2e; --text: #ececee; --dim: #8d8d95; --accent: #4f8cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, sans-serif; padding-bottom: 96px; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: rgba(11,11,12,.92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 17px; }
+  header .sub { color: var(--dim); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
+  .post { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+  .meta a { color: var(--text); font-weight: 600; text-decoration: none; }
+  .meta .d { color: var(--dim); font-size: 13px; }
+  .meta .all { margin-left: auto; background: none; border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+  .text { color: var(--dim); font-size: 13px; margin: 0 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .quoted { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .quoted .label { color: var(--dim); font-size: 13px; margin-bottom: 6px; }
+  .quoted .label a { color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  .tile { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #222; border: 0; padding: 0; cursor: pointer; outline: 3px solid transparent; outline-offset: -3px; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .15s; }
+  .tile .badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
+  .tile .check { position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.35); display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 700; }
+  .tile.on { outline-color: var(--accent); }
+  .tile.on .check { background: var(--accent); border-color: var(--accent); }
+  .tile.on .check::after { content: "✓"; }
+  .tile:disabled { cursor: not-allowed; }
+  .tile:disabled img { opacity: .3; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(22,22,24,.96); backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+  footer .count { flex: 1; color: var(--dim); }
+  footer button { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 11px 20px; font-size: 16px; font-weight: 600; }
+  footer button:disabled { opacity: .4; }
+  .status { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  .status h2 { font-size: 20px; }
+  .status pre { white-space: pre-wrap; color: var(--dim); font: 13px/1.5 ui-monospace, monospace; }
+  .empty { text-align: center; color: var(--dim); margin-top: 60px; }
+</style>
+</head>
+<body>
+<header><h1>refs</h1><span class="sub" id="sub">Loading…</span></header>
+<main id="main"></main>
+<footer id="bar">
+  <span class="count" id="count">0 selected</span>
+  <button id="save" disabled>Save to Hidden</button>
+</footer>
+<script>
+const picked = new Set();
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const date = (s) => { const d = new Date(s); return isNaN(d) || d.getFullYear() < 2000 ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+const postURL = (t) => `https://x.com/${t.user}/status/${t.id}`;
+
+function update() {
+  $("#count").textContent = `${picked.size} selected`;
+  $("#save").disabled = picked.size === 0;
+}
+
+function tile(m) {
+  const b = el("button", { className: "tile", type: "button", title: m.type });
+  b.append(el("img", { src: m.thumb, loading: "lazy", alt: "" }), el("span", { className: "check" }));
+  const badge = m.type === "video" ? "▶ Video" : m.type === "animated_gif" ? "GIF" : "";
+  if (badge) b.append(el("span", { className: "badge", textContent: badge }));
+  if (!m.ok) { b.disabled = true; b.title = "No MP4 for this video"; return b; }
+  b.onclick = () => { picked.has(m.key) ? picked.delete(m.key) : picked.add(m.key); b.classList.toggle("on", picked.has(m.key)); update(); };
+  b.dataset.key = m.key;
+  return b;
+}
+
+function render(data) {
+  $("#sub").textContent = `${data.length} bookmarks with media`;
+  if (!data.length) { $("#main").append(el("p", { className: "empty", textContent: "No new bookmarks with media." })); $("#bar").hidden = true; return; }
+  for (const b of data) {
+    const own = b.media.filter((m) => !m.quoted), quoted = b.media.filter((m) => m.quoted);
+    const all = el("button", { className: "all", type: "button", textContent: "All" });
+    const card = el("section", { className: "post" },
+      el("div", { className: "meta" },
+        el("a", { href: postURL(b.tweet), target: "_blank", rel: "noreferrer", textContent: "@" + b.tweet.user }),
+        el("span", { className: "d", textContent: date(b.tweet.created) }), all));
+    if (b.tweet.text) card.append(el("p", { className: "text", textContent: b.tweet.text }));
+    if (own.length) card.append(el("div", { className: "grid" }, ...own.map(tile)));
+    if (quoted.length) {
+      const q = quoted[0].tweet;
+      card.append(el("div", { className: "quoted" },
+        el("div", { className: "label" }, "Quoted ", el("a", { href: postURL(q), target: "_blank", rel: "noreferrer", textContent: "@" + q.user })),
+        el("div", { className: "grid" }, ...quoted.map(tile))));
+    }
+    all.onclick = () => {
+      const tiles = [...card.querySelectorAll(".tile:not(:disabled)")];
+      const on = !tiles.every((t) => picked.has(t.dataset.key));
+      for (const t of tiles) { on ? picked.add(t.dataset.key) : picked.delete(t.dataset.key); t.classList.toggle("on", on); }
+      update();
+    };
+    $("#main").append(card);
+  }
+}
+
+async function poll() {
+  const s = await (await fetch("status")).json();
+  $("#main").replaceChildren(el("div", { className: "status" }, el("h2", { textContent: s.done ? "Done" : "Saving…" }), el("pre", { textContent: s.log.join("\n") })));
+  if (!s.done) setTimeout(poll, 1000);
+}
+
+$("#save").onclick = async () => {
+  const posts = new Set([...picked].map((k) => k.split(":")[0])).size;
+  if (!confirm(`Save ${picked.size} items to Hidden and remove ${posts} bookmarks?`)) return;
+  $("#bar").hidden = true;
+  const r = await fetch("confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: [...picked] }) });
+  if (!r.ok) { alert(await r.text()); $("#bar").hidden = false; return; }
+  poll();
+};
+
+fetch("data").then((r) => r.json()).then((d) => d.done ? poll() : render(d.bookmarks));
+</script>
+</body>
+</html>
