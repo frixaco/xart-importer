@@ -35,6 +35,7 @@ type historyEntry struct {
 }
 
 func main() {
+	user := flag.String("user", "", "X username to use; refs switches Helium to this signed-in account if another one is active")
 	port := flag.Int("port", 8765, "port of the picker page")
 	cdpPort := flag.Int("cdp-port", 9222, "Helium remote debugging port")
 	trace := flag.String("trace", "", "write a record of each saved item, and the IDs of the shown bookmarks, to this folder; later runs with the same folder show only new bookmarks (off by default)")
@@ -44,13 +45,14 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, opts{*port, *cdpPort, *trace, *saveTo, *keepBookmarks}); err != nil {
+	if err := run(ctx, opts{*user, *port, *cdpPort, *trace, *saveTo, *keepBookmarks}); err != nil {
 		fmt.Fprintln(os.Stderr, "refs:", err)
 		os.Exit(1)
 	}
 }
 
 type opts struct {
+	user          string
 	port, cdpPort int
 	trace, saveTo string
 	keepBookmarks bool
@@ -66,7 +68,7 @@ func run(ctx context.Context, o opts) error {
 		return err
 	}
 	defer c.close()
-	tab, err := openX(ctx, c)
+	tab, err := openX(ctx, c, o.user)
 	if err != nil {
 		return err
 	}

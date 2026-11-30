@@ -25,7 +25,9 @@ type xTab struct {
 	headers      map[string]string
 }
 
-func openX(ctx context.Context, c *cdp) (*xTab, error) {
+// openX opens the tab and loads the bookmarks page. If user is set, it first
+// switches Helium to that X account, when it is signed in but not active.
+func openX(ctx context.Context, c *cdp, user string) (*xTab, error) {
 	t := &xTab{c: c}
 	var created struct {
 		TargetID string `json:"targetId"`
@@ -44,7 +46,27 @@ func openX(ctx context.Context, c *cdp) (*xTab, error) {
 		return nil, err
 	}
 	t.session = att.SessionID
+	if err := t.cmd(ctx, "Network.enable", nil); err != nil {
+		t.close()
+		return nil, err
+	}
+	if err := t.loadBookmarks(ctx); err != nil {
+		t.close()
+		return nil, err
+	}
+	if user != "" {
+		if err := t.useAccount(ctx, user); err != nil {
+			t.close()
+			return nil, err
+		}
+	}
+	return t, nil
+}
 
+// loadBookmarks opens the bookmarks page and records the Bookmarks request
+// that the page makes.
+func (t *xTab) loadBookmarks(ctx context.Context) error {
+	c := t.c
 	var once sync.Once
 	got := make(chan struct{})
 	bookmarksRe := regexp.MustCompile(`/graphql/[^/]+/Bookmarks\?`)
@@ -65,29 +87,102 @@ func openX(ctx context.Context, c *cdp) (*xTab, error) {
 			})
 		}
 	}
-	if err := t.cmd(ctx, "Network.enable", nil); err != nil {
-		t.close()
-		return nil, err
-	}
+	defer func() { c.onEvent = nil }()
 	if err := t.cmd(ctx, "Page.navigate", map[string]any{"url": "https://x.com/i/bookmarks"}); err != nil {
-		t.close()
-		return nil, err
+		return err
 	}
 	select {
 	case <-got:
-		c.onEvent = nil
-		return t, nil
+		return nil
 	case <-time.After(40 * time.Second):
 	case <-ctx.Done():
+		return ctx.Err()
 	}
-	c.onEvent = nil
 	var href string
 	_ = t.eval(ctx, "location.href", &href)
-	t.close()
 	if strings.Contains(href, "login") || strings.Contains(href, "/flow") {
-		return nil, errors.New("X is signed out in Helium. Sign in at x.com, then run this again")
+		return errors.New("X is signed out in Helium. Sign in at x.com, then run this again")
 	}
-	return nil, fmt.Errorf("the bookmarks page did not load (at %s)", href)
+	return fmt.Errorf("the bookmarks page did not load (at %s)", href)
+}
+
+// activeUserID reads the ID of the active X account from the twid cookie.
+func (t *xTab) activeUserID(ctx context.Context) (string, error) {
+	var id string
+	err := t.eval(ctx, `decodeURIComponent((document.cookie.match(/(?:^|; )twid=([^;]*)/) || [, ""])[1]).replace(/^u=/, "")`, &id)
+	if err == nil && id == "" {
+		err = errors.New("the active X account is not known (no twid cookie)")
+	}
+	return id, err
+}
+
+// useAccount makes the signed-in X account with this username the active
+// one. It switches like X's account menu does, then loads the bookmarks page
+// again, because a switch clears the page's cookies until the next load.
+func (t *xTab) useAccount(ctx context.Context, user string) error {
+	user = strings.TrimPrefix(user, "@")
+	var res struct {
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+	}
+	if err := t.eval(ctx, `(async () => {
+		const r = await fetch("/i/api/1.1/account/multi/list.json", { credentials: "include", headers: `+js(t.apiHeaders())+` });
+		return { status: r.status, body: await r.text() };
+	})()`, &res); err != nil {
+		return err
+	}
+	var list struct {
+		Users []struct {
+			ID   string `json:"user_id"`
+			Name string `json:"screen_name"`
+		} `json:"users"`
+	}
+	if res.Status != 200 || json.Unmarshal([]byte(res.Body), &list) != nil {
+		return fmt.Errorf("account list: HTTP %d: %.200s", res.Status, res.Body)
+	}
+	want := ""
+	var names []string
+	for _, u := range list.Users {
+		names = append(names, "@"+u.Name)
+		if strings.EqualFold(u.Name, user) {
+			want = u.ID
+		}
+	}
+	if want == "" {
+		return fmt.Errorf("@%s is not signed in to X in Helium (signed in: %s). Add the account at x.com, then run this again", user, strings.Join(names, ", "))
+	}
+	active, err := t.activeUserID(ctx)
+	if err != nil {
+		return err
+	}
+	if active == want {
+		return nil
+	}
+
+	fmt.Printf("Switching X to @%s…\n", user)
+	h := t.apiHeaders()
+	h["content-type"] = "application/x-www-form-urlencoded"
+	if err := t.eval(ctx, `(async () => {
+		const r = await fetch("/i/api/1.1/account/multi/switch.json", {
+			method: "POST", credentials: "include", headers: `+js(h)+`, body: "user_id=" + `+js(want)+`,
+		});
+		return { status: r.status, body: await r.text() };
+	})()`, &res); err != nil {
+		return err
+	}
+	if res.Status != 200 {
+		return fmt.Errorf("account switch: HTTP %d: %.200s", res.Status, res.Body)
+	}
+	if err := t.loadBookmarks(ctx); err != nil {
+		return err
+	}
+	if active, err = t.activeUserID(ctx); err != nil {
+		return err
+	}
+	if active != want {
+		return fmt.Errorf("the switch to @%s did not take effect", user)
+	}
+	return nil
 }
 
 func (t *xTab) cmd(ctx context.Context, method string, params any) error {

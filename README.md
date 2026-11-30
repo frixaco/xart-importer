@@ -35,6 +35,7 @@ To build from source, run `./build.sh` (Go, plus Xcode command line tools for th
 
 - The first run shows all bookmarks with media. After a save, `refs` records the IDs of the shown bookmarks in `traces/seen.txt`. The next run reads bookmarks only until it reaches a recorded one, so it shows only the bookmarks you added since. If you quit without saving, nothing is recorded.
 - Without `--trace`, each run shows all bookmarks.
+- `refs` uses the X account that is active in Helium. To use another account that is signed in to Helium, add `--user <username>`. `refs` then switches Helium to that account, as the X account menu does, and Helium stays on it after the run. Use a different `--trace` folder for each account, because `seen.txt` is per folder.
 - If Helium does not run, `refs` starts it in the background with remote debugging (macOS only). If Helium already runs without remote debugging, quit it first. On Linux and Windows, start Helium with `--remote-debugging-port=9222` yourself.
 - `refs` opens x.com in a hidden tab, so you do not see it.
 - When `refs` is ready, it prints the picker URLs.
@@ -52,6 +53,7 @@ A post is removed from bookmarks if you pick at least one of its media. Posts wi
 | Flag | Default | Description |
 |---|---|---|
 | `--port` | `8765` | Port of the picker page |
+| `--user` | | X username to use. If another signed-in account is active, `refs` switches Helium to this one |
 | `--cdp-port` | `9222` | Helium remote debugging port |
 | `--save-to` | | Save files to this folder instead of Photos |
 | `--keep-bookmarks` | `false` | Do not remove bookmarks after saving |
