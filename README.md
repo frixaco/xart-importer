@@ -58,6 +58,6 @@ A post is removed from bookmarks if you pick at least one of its media. Posts wi
 
 ## Privacy
 
-`refs` keeps nothing on disk. It downloads to a temporary folder and deletes it after the run. It writes no config, state, history or cache files. After a run, your references are only in Photos (or in the `--save-to` folder). The only exception is `--trace`, which you must turn on yourself.
+`refs` writes files only inside this repository. During a save, it downloads to `.tmp/` (git-ignored) and deletes it after the run, also when the save fails. It writes no config, state, history or cache files anywhere. After a run, your references are only in Photos (or in the `--save-to` folder). The only exception is `--trace`, which you must turn on yourself.
 
 If a bookmark removal fails, `refs` prints the post link. Remove that bookmark by hand.

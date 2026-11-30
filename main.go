@@ -185,10 +185,19 @@ func run(ctx context.Context, o opts) error {
 // save downloads the picks, adds them to Photos as Hidden in one batch,
 // records them in the history, then removes their bookmarks.
 func save(ctx context.Context, tab *xTab, picks []media, o opts, logf func(string, ...any)) error {
-	tmp, err := os.MkdirTemp("", "refs-")
+	root, err := repoDir()
 	if err != nil {
 		return err
 	}
+	work := filepath.Join(root, ".tmp")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(work, "run-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(work) // only if no other run uses it
 	defer os.RemoveAll(tmp)
 
 	logf("Downloading %d items…", len(picks))
@@ -312,6 +321,24 @@ func download(ctx context.Context, m media, dir string) (string, error) {
 		return p, os.WriteFile(p, tagMedia(b, m.Ext, m.Tweet), 0o644)
 	}
 	return "", last
+}
+
+// repoDir is the repository that holds the running binary: the parent of
+// dist/ for a release build, else the binary's own folder. refs keeps its
+// working files there and nowhere else.
+func repoDir() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(exe)
+	if filepath.Base(dir) == "dist" {
+		dir = filepath.Dir(dir)
+	}
+	return dir, nil
 }
 
 func appendFile(path string, b []byte) error {
