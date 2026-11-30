@@ -30,16 +30,18 @@ To build from source, run `./build.sh` (Go, plus Xcode command line tools for th
 ## Run
 
 ```sh
-./dist/refs-darwin-arm64
+./dist/refs-darwin-arm64 --trace traces
 ```
 
+- The first run shows all bookmarks with media. After a save, `refs` records the IDs of the shown bookmarks in `traces/seen.txt`. The next run reads bookmarks only until it reaches a recorded one, so it shows only the bookmarks you added since. If you quit without saving, nothing is recorded.
+- Without `--trace`, each run shows all bookmarks.
 - If Helium does not run, `refs` starts it in the background with remote debugging (macOS only). If Helium already runs without remote debugging, quit it first. On Linux and Windows, start Helium with `--remote-debugging-port=9222` yourself.
 - `refs` opens x.com in a hidden tab, so you do not see it.
 - When `refs` is ready, it prints the picker URLs.
 
 ## Use
 
-1. Open a printed URL on a device in the same Wi-Fi, or through Tailscale.
+1. Open a printed URL, such as `http://192.168.0.172:8765`, on a device in the same Wi-Fi, or through Tailscale.
 2. Tap the media you want. **All** selects all media of a post, including the quoted post.
 3. Tap the Save button. The page shows the progress. `refs` stops when it is done.
 
@@ -49,12 +51,11 @@ A post is removed from bookmarks if you pick at least one of its media. Posts wi
 
 | Flag | Default | Description |
 |---|---|---|
-| `--limit` | `100` | Maximum number of bookmarks with media to show |
 | `--port` | `8765` | Port of the picker page |
 | `--cdp-port` | `9222` | Helium remote debugging port |
 | `--save-to` | | Save files to this folder instead of Photos |
 | `--keep-bookmarks` | `false` | Do not remove bookmarks after saving |
-| `--trace` | | Write a record of each saved item (post links, file name, Photos ID) to this folder |
+| `--trace` | | Write a record of each saved item (post links, file name, Photos ID) and the IDs of the shown bookmarks to this folder. Later runs with the same folder show only new bookmarks |
 
 ## Privacy
 

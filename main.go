@@ -5,9 +5,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -37,26 +35,25 @@ type historyEntry struct {
 }
 
 func main() {
-	limit := flag.Int("limit", 100, "maximum number of bookmarks with media to show")
 	port := flag.Int("port", 8765, "port of the picker page")
 	cdpPort := flag.Int("cdp-port", 9222, "Helium remote debugging port")
-	trace := flag.String("trace", "", "write a record of each saved item to this folder (off by default)")
+	trace := flag.String("trace", "", "write a record of each saved item, and the IDs of the shown bookmarks, to this folder; later runs with the same folder show only new bookmarks (off by default)")
 	saveTo := flag.String("save-to", "", "save files to this folder instead of Photos (required outside macOS)")
 	keepBookmarks := flag.Bool("keep-bookmarks", false, "do not remove bookmarks after saving")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, opts{*limit, *port, *cdpPort, *trace, *saveTo, *keepBookmarks}); err != nil {
+	if err := run(ctx, opts{*port, *cdpPort, *trace, *saveTo, *keepBookmarks}); err != nil {
 		fmt.Fprintln(os.Stderr, "refs:", err)
 		os.Exit(1)
 	}
 }
 
 type opts struct {
-	limit, port, cdpPort int
-	trace, saveTo        string
-	keepBookmarks        bool
+	port, cdpPort int
+	trace, saveTo string
+	keepBookmarks bool
 }
 
 func run(ctx context.Context, o opts) error {
@@ -75,12 +72,14 @@ func run(ctx context.Context, o opts) error {
 	}
 	defer tab.close()
 
-	bms, err := tab.scanBookmarks(ctx, o.limit)
+	known, err := readSeen(o.trace)
 	if err != nil {
 		return err
 	}
-
-	token := randHex(8)
+	bms, newIDs, err := tab.scanBookmarks(ctx, known)
+	if err != nil {
+		return err
+	}
 	byKey := map[string]media{}
 	for _, b := range bms {
 		for _, m := range b.Media {
@@ -104,7 +103,7 @@ func run(ctx context.Context, o opts) error {
 	finished := make(chan struct{})
 
 	mux := http.NewServeMux()
-	base := "/" + token + "/"
+	base := "/"
 	mux.HandleFunc("GET "+base+"{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/html; charset=utf-8")
 		w.Write(pickerHTML)
@@ -147,7 +146,7 @@ func run(ctx context.Context, o opts) error {
 		mu.Unlock()
 		w.WriteHeader(202)
 		go func() {
-			err := save(ctx, tab, picks, o, logf)
+			err := save(ctx, tab, picks, newIDs, o, logf)
 			if err != nil {
 				logf("Error: %v", err)
 			}
@@ -166,9 +165,9 @@ func run(ctx context.Context, o opts) error {
 	go srv.Serve(ln)
 	defer srv.Close()
 
-	fmt.Printf("%d bookmarks with media. Open the picker:\n", len(bms))
+	fmt.Printf("%d new bookmarks with media. Open the picker:\n", len(bms))
 	for _, ip := range localIPs() {
-		fmt.Printf("  http://%s:%d%s\n", ip, o.port, base)
+		fmt.Printf("  http://%s:%d\n", ip, o.port)
 	}
 	fmt.Println("Press Ctrl-C to quit without saving.")
 
@@ -183,8 +182,9 @@ func run(ctx context.Context, o opts) error {
 }
 
 // save downloads the picks, adds them to Photos as Hidden in one batch,
-// records them in the history, then removes their bookmarks.
-func save(ctx context.Context, tab *xTab, picks []media, o opts, logf func(string, ...any)) error {
+// records them and the shown bookmarks in the trace, then removes their
+// bookmarks.
+func save(ctx context.Context, tab *xTab, picks []media, shown []string, o opts, logf func(string, ...any)) error {
 	root, err := repoDir()
 	if err != nil {
 		return err
@@ -242,7 +242,7 @@ func save(ctx context.Context, tab *xTab, picks []media, o opts, logf func(strin
 	}
 
 	// Nothing about the bookmarks is kept on disk, unless --trace asks for a
-	// record (post links, file names and Photos IDs).
+	// record (post links, file names, Photos IDs and the shown bookmark IDs).
 	posts := map[string]bool{}
 	var trace []byte
 	now := time.Now()
@@ -254,6 +254,9 @@ func save(ctx context.Context, tab *xTab, picks []media, o opts, logf func(strin
 	}
 	if o.trace != "" {
 		if err := appendFile(filepath.Join(o.trace, "history.jsonl"), trace); err != nil {
+			return err
+		}
+		if err := appendFile(filepath.Join(o.trace, seenFile), []byte(strings.Join(shown, "\n")+"\n")); err != nil {
 			return err
 		}
 	}
@@ -368,10 +371,23 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func randHex(n int) string {
-	b := make([]byte, n)
-	rand.Read(b)
-	return hex.EncodeToString(b)
+// seenFile in the --trace folder lists the IDs of the bookmarks that earlier
+// runs showed, one per line. The scan stops at the first of them.
+const seenFile = "seen.txt"
+
+func readSeen(trace string) (map[string]bool, error) {
+	known := map[string]bool{}
+	if trace == "" {
+		return known, nil
+	}
+	b, err := os.ReadFile(filepath.Join(trace, seenFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return known, nil
+	}
+	for _, id := range strings.Fields(string(b)) {
+		known[id] = true
+	}
+	return known, err
 }
 
 // localIPs lists LAN and Tailscale (100.64.0.0/10) IPv4 addresses.

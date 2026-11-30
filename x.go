@@ -169,41 +169,48 @@ func (t *xTab) bookmarksPage(ctx context.Context, cursor string) ([]bookmark, st
 	return parseBookmarks([]byte(res.Body))
 }
 
-// scanBookmarks reads bookmarks from the newest, until it has `limit` posts
-// with media or reaches the end.
-func (t *xTab) scanBookmarks(ctx context.Context, limit int) ([]bookmark, error) {
+// scanBookmarks reads bookmarks from the newest, until it reaches a known
+// bookmark (one that an earlier run showed) or the end. It returns the new
+// bookmarks with media, and the IDs of all new bookmarks.
+func (t *xTab) scanBookmarks(ctx context.Context, known map[string]bool) ([]bookmark, []string, error) {
 	var out []bookmark
+	var ids []string
 	seen := map[string]bool{}
 	cursor := ""
-	for page := 0; len(out) < limit; page++ {
+	for page := 0; ; page++ {
 		if page > 0 {
 			sleep(ctx, 900, 1800)
 		}
 		bs, next, err := t.bookmarksPage(ctx, cursor)
 		if err != nil {
-			return out, err
+			return out, ids, err
 		}
 		if len(bs) == 0 {
 			break
 		}
+		reachedKnown := false
 		for _, b := range bs {
-			if seen[b.Tweet.ID] || len(b.Media) == 0 {
+			if known[b.Tweet.ID] {
+				reachedKnown = true
+				break
+			}
+			if seen[b.Tweet.ID] {
 				continue
 			}
 			seen[b.Tweet.ID] = true
-			out = append(out, b)
-			if len(out) == limit {
-				break
+			ids = append(ids, b.Tweet.ID)
+			if len(b.Media) > 0 {
+				out = append(out, b)
 			}
 		}
-		fmt.Printf("\rRead %d bookmarks with media…", len(out))
-		if next == "" || next == cursor {
+		fmt.Printf("\rRead %d new bookmarks, %d with media…", len(ids), len(out))
+		if reachedKnown || next == "" || next == cursor {
 			break
 		}
 		cursor = next
 	}
 	fmt.Println()
-	return out, nil
+	return out, ids, nil
 }
 
 var (
